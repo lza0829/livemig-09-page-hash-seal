@@ -8,6 +8,7 @@ const STAGES = [
   { id: "切轨窗", hint: "短窗停机切轨" },
   { id: "认领席", hint: "对端起卷认领" },
   { id: "页差帘", hint: "源对端页账" },
+  { id: "页封", hint: "原件栏与副本栏同封" },
   { id: "迁成核", hint: "四位同票核对" },
 ];
 
@@ -45,7 +46,46 @@ function say(path, r) {
       bad: !pass,
     };
   }
+  if (path === "/页封印") {
+    if (r.ok === false) return { text: r.err || "封印未就", bad: true };
+    return { text: `封印 ${r.证号} · 世代 ${r.封印世代} · ${r.封态?.状态}` };
+  }
+  if (path === "/页封清残") return { text: "残证与半印已清，摘要退回空白，禁改灯灭" };
+  if (path === "/页封撕证") return { text: r.ok ? "封印证已撕，封态转红" : "无证可撕", bad: !r.ok };
+  if (path === "/页封改页") {
+    if (r.ok === false) return { text: r.err || "改页被拒", bad: true };
+    return { text: `已改页 · 现封态 ${r.改后封态?.状态}` };
+  }
   return { text: "已完成", bad: false };
+}
+
+function short(v) {
+  if (!v) return "—";
+  return v.length > 18 ? `${v.slice(0, 18)}…` : v;
+}
+
+function ExportTable() {
+  const [件, set件] = useState(null);
+  const 拉 = async () => {
+    const r = await api("/页封导出");
+    set件(r);
+  };
+  return (
+    <div className="export">
+      <div className="ops">
+        <button onClick={拉}>导出封印证（摘要/世代/证号/程号）</button>
+      </div>
+      {件 && (
+        <>
+          <p className="hint-line">算法名：<code>{件.算法名}</code> · 共 {件.件数} 件</p>
+          <Sheet
+            rows={件.件}
+            cols={["摘要", "封印世代", "证号", "程号", "算法名", "态"]}
+          />
+        </>
+      )}
+    </div>
+  );
 }
 
 function Sheet({ rows, cols }) {
@@ -100,7 +140,7 @@ export default function App() {
             <button onClick={() => act("/开迁程", { 机号: "机甲", 源宿: "宿甲", 对端宿: "宿乙" })}>开迁程</button>
             <button onClick={() => act("/零一主链")}>一键主链</button>
           </div>
-          <Sheet rows={data.迁程} cols={["程号", "机号", "源宿", "对端宿", "世代", "态"]} />
+          <Sheet rows={data.迁程} cols={["程号", "机号", "源宿", "对端宿", "世代", "态", "封徽", "封印世代", "封印证号"]} />
         </>
       );
     }
@@ -108,7 +148,7 @@ export default function App() {
       return <Sheet rows={data.客机} cols={["机号", "名文", "内存页估", "态"]} />;
     }
     if (stage === "预拷流水") {
-      return <Sheet rows={data.预拷} cols={["流水号", "程号", "轮次", "页数", "字节估"]} />;
+      return <Sheet rows={data.预拷} cols={["流水号", "程号", "轮次", "页数", "字节估", "页封摘要"]} />;
     }
     if (stage === "脏页环") {
       return (
@@ -126,7 +166,7 @@ export default function App() {
           <div className="ops">
             <button className="primary" onClick={() => act("/开窗切轨", {})}>开窗切轨</button>
           </div>
-          <Sheet rows={data.切轨} cols={["窗号", "程号", "停机毫秒", "态"]} />
+          <Sheet rows={data.切轨} cols={["窗号", "程号", "停机毫秒", "态", "禁改"]} />
         </>
       );
     }
@@ -141,7 +181,54 @@ export default function App() {
       );
     }
     if (stage === "页差帘") {
-      return <Sheet rows={data.页差} cols={["帘号", "程号", "源页账", "对端页账", "差数"]} />;
+      return <Sheet rows={data.页差} cols={["帘号", "程号", "源页账", "对端页账", "差数", "摘要", "封印世代", "封印证号"]} />;
+    }
+    if (stage === "页封") {
+      const 列 = data.页封 || [];
+      return (
+        <>
+          <p className="hint-line">
+            摘要算法 <code>{data.页封算法}</code> · 原件栏（迁成核封印列 / 切轨窗禁改灯 / 预拷流水摘要位）
+            与副本栏（页差帘摘要 / 迁程眉封徽）缺一即未封。
+          </p>
+          <div className="ops">
+            <button className="primary" onClick={() => act("/页封印", {})}>点封印</button>
+            <button onClick={() => act("/页封清残", {})}>清残</button>
+          </div>
+          {!列.length ? <p className="empty">还没有可封的迁程</p> : 列.map((f) => (
+            <div className={`seal-card ${f.颜色 === "绿" ? "green" : f.颜色 === "红" ? "red" : "off"}`} key={f.程号}>
+              <div className="seal-head">
+                <strong>{f.程号}</strong>
+                <span className={`seal-badge ${f.颜色 === "绿" ? "pass" : f.颜色 === "红" ? "fail" : "muted"}`}>
+                  {f.状态}
+                </span>
+                <span className={`lamp ${f.原件栏.切轨窗禁改灯 ? "on" : "off"}`} title="切轨窗禁改灯">
+                  禁改灯·{f.原件栏.切轨窗禁改灯 ? "亮" : "灭"}
+                </span>
+              </div>
+              <div className="seal-cols">
+                <div className="seal-col">
+                  <h4>原件栏</h4>
+                  <p>迁成核封印列：{f.原件栏.迁成核封印列 || "—"}</p>
+                  <p>预拷流水摘要位：{short(f.原件栏.预拷流水摘要位)}</p>
+                  <p className={f.原件栏.齐 ? "pass" : "fail"}>{f.原件栏.齐 ? "原件齐" : "原件空白"}</p>
+                </div>
+                <div className="seal-col">
+                  <h4>副本栏（复写纸）</h4>
+                  <p>页差帘摘要：{short(f.副本栏.页差帘摘要)}</p>
+                  <p>迁程眉封徽：{f.副本栏.迁程眉封徽 || "—"}</p>
+                  <p className={f.副本栏.齐 ? "pass" : "fail"}>{f.副本栏.齐 ? "副本齐" : "副本空白"}</p>
+                </div>
+              </div>
+              <div className="ops seal-ops">
+                <button onClick={() => act("/页封撕证", { 程号: f.程号 })}>撕证</button>
+                <button onClick={() => act("/页封改页", { 程号: f.程号, 源页账: 9999 })}>经切轨窗改页</button>
+              </div>
+            </div>
+          ))}
+          <ExportTable />
+        </>
+      );
     }
     if (stage === "迁成核") {
       return (

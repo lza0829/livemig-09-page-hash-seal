@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.db import connect, rows
 from app.seed import 预置目录, 初始化库
+from app.modules.页哈希封印 import page_hash_seal
 
 
 def _next(con, prefix: str, table: str, col: str) -> str:
@@ -24,6 +25,8 @@ def 总览() -> dict:
         "页差": rows(con, "SELECT * FROM 页差帘 ORDER BY 帘号"),
         "空桩": [r["名"] for r in rows(con, "SELECT 名 FROM 空桩名录 ORDER BY 名")],
         "迁成核": 迁成核(con),
+        "页封": page_hash_seal.全量封态(con),
+        "页封算法": page_hash_seal.diff_row_digest.取算法名(),
     }
     con.close()
     return out
@@ -66,13 +69,44 @@ def 迁成核(con=None) -> dict:
 
 def 迁面卸净() -> dict:
     con = connect()
-    for t in ("页差帘", "认领席", "切轨窗", "脏页环", "预拷流水", "迁程条", "客机档"):
+    for t in ("封印证", "页差帘", "认领席", "切轨窗", "脏页环", "预拷流水", "迁程条", "客机档"):
         con.execute(f"DELETE FROM {t}")
     gen = int(con.execute("SELECT 值 FROM 元 WHERE 键='迁面世代'").fetchone()["值"]) + 1
     con.execute("UPDATE 元 SET 值=? WHERE 键='迁面世代'", (str(gen),))
+    con.execute("UPDATE 元 SET 值='0' WHERE 键='封印世代'")
     con.commit()
     con.close()
     return {"ok": True, "迁面世代": gen}
+
+
+def 页封印(程号: str | None = None, 故障点: str | None = None) -> dict:
+    return page_hash_seal.封印(程号, 故障点)
+
+
+def 页封清残(程号: str | None = None) -> dict:
+    return page_hash_seal.清残(None, 程号)
+
+
+def 页封撕证(程号: str) -> dict:
+    return page_hash_seal.撕封印证(程号)
+
+
+def 页封改页(程号: str, 源页账: int) -> dict:
+    return page_hash_seal.改页账(程号, 源页账)
+
+
+def 页封态(程号: str | None = None) -> dict:
+    con = connect()
+    if 程号 is None:
+        out = {"ok": True, "封态": page_hash_seal.全量封态(con)}
+    else:
+        out = {"ok": True, "封态": page_hash_seal.封态(con, 程号)}
+    con.close()
+    return out
+
+
+def 页封导出(程号: str | None = None) -> dict:
+    return page_hash_seal.导出(程号)
 
 
 def 纳入客机() -> dict:
